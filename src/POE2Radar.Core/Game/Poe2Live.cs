@@ -1412,9 +1412,9 @@ public sealed partial class Poe2Live
         return result;
     }
 
+    // Ritual signatures cover English and the official zh-TW client strings (see RitualShopSignatures).
     private static bool IsRewardWindowSignature(string text) =>
-        text.Contains("Rituals Remaining", StringComparison.OrdinalIgnoreCase) ||
-        text.Contains("tribute to the king", StringComparison.OrdinalIgnoreCase) ||
+        (text.Length >= 4 && ContainsAny(text, RitualShopSignatures)) ||
         IsWarRewardSignature(text);
 
     private static bool IsWarRewardSignature(string text) =>
@@ -1795,6 +1795,21 @@ public sealed partial class Poe2Live
         var details = Ptr(entity + Poe2.Entity.EntityDetailsPtr);
         if (details == 0) return string.Empty;
         return ReadStdWString(details + Poe2.EntityDetails.Name);
+    }
+
+    // Ritual reward-shop signature texts, English + the official zh-TW client strings (ClientStrings
+    // RitualRewardWindowRemainingEncounters / TributeButtonText), so the shop is found on either client.
+    // ("tribute to the king" is the historical substring; the full button text is "Offer Tribute to the King".)
+    private static readonly System.Text.RegularExpressions.Regex[] RitualShopSignatures =
+        GameLocale.UiTextPatterns("{0} Rituals Remaining")
+            .Concat(GameLocale.UiTextPatterns("Offer Tribute to the King"))
+            .Append(new System.Text.RegularExpressions.Regex("tribute to the king", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            .ToArray();
+
+    private static bool ContainsAny(string text, System.Text.RegularExpressions.Regex[] patterns)
+    {
+        foreach (var p in patterns) if (p.IsMatch(text)) return true;
+        return false;
     }
 
     private string ReadStdWString(nint addr)

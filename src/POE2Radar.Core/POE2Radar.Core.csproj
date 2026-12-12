@@ -25,6 +25,8 @@
     <EmbeddedResource Include="Game\expedition2_recipes.json" />
     <EmbeddedResource Include="Game\atlas_maps.json" />
     <EmbeddedResource Include="Game\atlas_content.json" />
+    <!-- zh-TW display names + zh→en matching tables (tools/i18n/regenerate_zh_tw.py). -->
+    <EmbeddedResource Include="Game\i18n\zh-TW\*.json" Exclude="Game\i18n\zh-TW\items_to_en.json" />
   </ItemGroup>
 
 </Project>

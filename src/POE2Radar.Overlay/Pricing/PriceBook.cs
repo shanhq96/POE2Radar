@@ -173,12 +173,21 @@ public sealed class PriceBook
     public PriceResult? TryByName(string? name, string? baseType = null)
     {
         if (string.IsNullOrWhiteSpace(name)) return null;
-        return Lookup(_byName, Normalize(LocalizedItemNames.ToEnglish(name)), baseType);
+        return Lookup(_byName, Normalize(ToEnglish(name)), baseType);
+    }
+
+    // poe.ninja names are English. A Traditional-Chinese client reads zh-TW names from memory: the bundled
+    // alias table first, then the official zh-TW → English client data (GameLocale; independent of the
+    // display language).
+    private static string ToEnglish(string name)
+    {
+        var en = LocalizedItemNames.ToEnglish(name);
+        return en != name.Trim() ? en : GameLocale.ItemNameToEnglish(name) ?? en;
     }
 
     // Entries for known base variants live in the same immutable index as their ordinary keys.
     // A separator outside item names avoids collisions and keeps cache serialization straightforward.
-    private static string VariantKey(string key, string baseType) => key + '\u001f' + LocalizedItemNames.ToEnglish(baseType);
+    private static string VariantKey(string key, string baseType) => key + '\u001f' + ToEnglish(baseType);
 
     private static PriceResult? Lookup(Dictionary<string, PricedItem> index, string key, string? baseType)
     {
