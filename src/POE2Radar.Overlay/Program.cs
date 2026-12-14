@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using POE2Radar.Core;
 using POE2Radar.Overlay;
 using System.Runtime.InteropServices;
