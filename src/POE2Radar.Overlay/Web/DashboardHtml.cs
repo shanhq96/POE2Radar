@@ -804,14 +804,6 @@ internal static class DashboardHtml
             <button type="button" class="chip" id="ihAdd">+ Add highlight rule</button>
           </div>
           <div class="card">
-            <h3>Rare gear build fit</h3>
-            <div class="row"><div class="rl">Show build fit on hover<small>estimate how well rolled affixes suit bundled community build profiles</small></div>
-              <label class="sw"><input type="checkbox" data-rare="enabled"><span class="track"></span><span class="knob"></span></label></div>
-            <div class="row"><div class="rl">Candidate score</div><input class="numin" type="number" min="1" max="30" step="0.5" data-rare="minScore"></div>
-            <div class="row"><div class="rl">Flag high-level unidentified bases</div><label class="sw"><input type="checkbox" data-rare="unidTopBases"><span class="track"></span><span class="knob"></span></label></div>
-            <div class="row"><div class="rl">Minimum item level</div><input class="numin" type="number" min="1" max="100" step="1" data-rare="unidMinItemLevel"></div>
-          </div>
-          <div class="card">
             <h3>On Hover</h3>
             <div class="row"><div class="rl">Show item value on hover<small>a price chip beside the game tooltip in inventory / stash / vendor / reward UIs</small></div>
               <label class="sw"><input type="checkbox" data-hv="enabled"><span class="track"></span><span class="knob"></span></label></div>
@@ -953,8 +945,7 @@ async function loadSettings(){
     mono = s.monoliths || {};
     ce = s.currencyExchange || {};
     ih = s.itemHighlight || null;
-    rare = s.rareScoring || null;
-    renderHpBars(); renderTerrain(); renderGround(); renderHover(); renderMono(); renderExchange(); renderItemHighlights(); renderRareScoring();
+    renderHpBars(); renderTerrain(); renderGround(); renderHover(); renderMono(); renderExchange(); renderItemHighlights();
   }catch(e){}
 }
 
@@ -987,15 +978,6 @@ function wireGround(){
 }
 /* ── hover price chip (nested object: POST the whole {hoverPrice}) ── */
 let ih=null;
-let rare=null;
-function renderRareScoring(){
-  if(!rare) return;
-  $$('[data-rare]').forEach(el=>{
-    const k=el.dataset.rare;
-    if(el.type==='checkbox') el.checked=!!rare[k]; else el.value=rare[k];
-    el.onchange=()=>{rare[k]=el.type==='checkbox'?el.checked:parseFloat(el.value)||1;saveSetting('rareScoring',rare);};
-  });
-}
 function saveItemHighlights(){ if(ih) saveSetting('itemHighlight',ih); }
 function renderItemHighlights(){
   if(!ih) return;

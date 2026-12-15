@@ -575,7 +575,6 @@ public sealed class ApiServer : IDisposable
         groundItems = _settings.GroundItems, // ground-item value overlay (enabled / highlight threshold / league)
         hoverPrice = _settings.HoverPrice, // hover-tooltip price chip (enabled / highlight threshold)
         itemHighlight = _settings.ItemHighlight,
-        rareScoring = _settings.RareScoring,
         monoliths = _settings.Monoliths, // runeshape-monolith (expedition) reward overlay + value gate
         currencyExchange = _settings.CurrencyExchange, // currency-exchange order-book depth panel (enabled / max rows)
         // Atlas declutter / content-icon / route-chevron options + colour groups (#3/#4/#5/#7).
@@ -668,20 +667,6 @@ public sealed class ApiServer : IDisposable
                         {
                             highlights.Sanitize();
                             _settings.ItemHighlight = highlights;
-                            applied.Add(p.Name);
-                        }
-                    }
-                    catch (JsonException) { }
-                    break;
-                case "rareScoring" when p.Value.ValueKind == JsonValueKind.Object:
-                    try
-                    {
-                        var rare = p.Value.Deserialize<RareScoringSettings>(new JsonSerializerOptions(Json) { PropertyNameCaseInsensitive = true });
-                        if (rare != null)
-                        {
-                            rare.MinScore = double.IsFinite(rare.MinScore) ? Math.Clamp(rare.MinScore, 1, 30) : 7;
-                            rare.UnidMinItemLevel = Math.Clamp(rare.UnidMinItemLevel, 1, 100);
-                            _settings.RareScoring = rare;
                             applied.Add(p.Name);
                         }
                     }

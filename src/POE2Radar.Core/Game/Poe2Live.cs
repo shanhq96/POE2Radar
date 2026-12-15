@@ -31,6 +31,7 @@ public sealed partial class Poe2Live
     private readonly Dictionary<nint, Rarity> _rarity = new();     // entity → rarity (static per spawn; cached)
     private readonly Dictionary<nint, string[]> _mods = new();     // entity → affix mod ids (static per spawn; cached; empty = no mods)
     private readonly Dictionary<nint, (Rarity rarity, string? art, bool identified, string? name)> _itemIdent = new(); // WorldItem entity → dropped-item identity (static; cached)
+    private readonly Dictionary<nint, ItemAffixes> _itemAffix = new(); // WorldItem entity → magic/rare base, item level + explicit mods (static; cached)
     private readonly Dictionary<nint, uint> _idAt = new();         // entity address → last-seen std::map key id (recycle guard)
     // Bounds the number of NEW (uncached) monster mod reads per Entities() pass so walking into a large
     // pack can't stall the world tick. Cached monsters cost nothing; new ones fill over a few ticks.
@@ -65,8 +66,13 @@ public sealed partial class Poe2Live
     public readonly record struct EntityDot(
         uint Id, nint Address, System.Numerics.Vector2 Grid, Vector3 World, EntityCategory Category, string Metadata,
         int HpCur, int HpMax, bool Poi, byte Reaction, Rarity Rarity, bool Opened, bool IconComplete = false,
-        IReadOnlyList<string>? Mods = null, string? ItemArt = null, bool ItemIdentified = true, string? ItemName = null)
+        IReadOnlyList<string>? Mods = null, string? ItemArt = null, bool ItemIdentified = true, string? ItemName = null,
+        string? ItemBase = null, IReadOnlyList<ItemModRoll>? ItemMods = null, int ItemLevel = 0)
     {
+        // ItemLevel (positional): a magic/rare drop's item level (Mods +0x240), 0 when unread.
+        // ItemBase / ItemMods (positional): for a magic/rare drop, the inner item's base metadata path
+        // ("Metadata/Items/Armours/Boots/FourBootsDex3") and, once identified, its explicit mods with rolled
+        // values. The input to the "worth picking up" rare scorer. Null otherwise.
         // ItemName (positional): a dropped item's rendered BASE-TYPE display name (Base +0x10 → +0x30),
         // e.g. "Greater Orb of Augmentation". The price key for NON-uniques (currency/runes/essences),
         // where one .dds art is shared across tiers so art can't disambiguate. Null for non-items / unread.
@@ -232,7 +238,7 @@ public sealed partial class Poe2Live
     {
         if (areaInstance == _entCacheKey) return;
         _renderAddr.Clear(); _lifeAddr.Clear(); _lifeRetryAt.Clear(); _posAddr.Clear(); _ompAddr.Clear(); _chestAddr.Clear();
-        _category.Clear(); _meta.Clear(); _iconAddr.Clear(); _rarity.Clear(); _mods.Clear(); _itemIdent.Clear(); _idAt.Clear();
+        _category.Clear(); _meta.Clear(); _iconAddr.Clear(); _rarity.Clear(); _mods.Clear(); _itemIdent.Clear(); _itemAffix.Clear(); _idAt.Clear();
         _entCacheKey = areaInstance;
     }
 
@@ -506,14 +512,21 @@ public sealed partial class Poe2Live
             var mods = cat == EntityCategory.Monster ? ReadMods(entity) : null;
             // Dropped items (WorldItem containers, categorized Other) carry a price-lookup identity: art
             // basename + rarity, read once off the inner item entity. Rarity then reflects the item.
-            string? itemArt = null, itemName = null;
+            string? itemArt = null, itemName = null, itemBase = null;
+            ItemModRoll[]? itemMods = null;
+            var itemLevel = 0;
             var itemIdentified = true;
             if (cat == EntityCategory.Other && meta.Contains("WorldItem", StringComparison.Ordinal))
+            {
                 (rarity, itemArt, itemIdentified, itemName) = ReadItemIdentity(entity);
+                if (rarity is Rarity.Magic or Rarity.Rare)
+                    (itemBase, itemMods, itemLevel) = ReadItemAffixes(entity);
+            }
 
             var (poi, iconComplete) = ReadIcon(entity);
             return new EntityDot(id, entity, g, wv, cat, meta, hpCur, hpMax,
-                poi, ReadReaction(entity), rarity, opened, iconComplete, mods, itemArt, itemIdentified, itemName);
+                poi, ReadReaction(entity), rarity, opened, iconComplete, mods, itemArt, itemIdentified, itemName,
+                itemBase, itemMods, itemLevel);
         }
     }
 
@@ -523,7 +536,7 @@ public sealed partial class Poe2Live
     {
         _renderAddr.Remove(entity); _lifeAddr.Remove(entity); _lifeRetryAt.Remove(entity); _posAddr.Remove(entity);
         _ompAddr.Remove(entity); _chestAddr.Remove(entity); _category.Remove(entity);
-        _meta.Remove(entity); _iconAddr.Remove(entity); _rarity.Remove(entity); _mods.Remove(entity); _itemIdent.Remove(entity);
+        _meta.Remove(entity); _iconAddr.Remove(entity); _rarity.Remove(entity); _mods.Remove(entity); _itemIdent.Remove(entity); _itemAffix.Remove(entity);
     }
 
     /// <summary>
@@ -747,6 +760,76 @@ public sealed partial class Poe2Live
         var result0 = ReadIdentityFromItem(item);
         _itemIdent[entity] = result0;
         return result0;
+    }
+
+    /// <summary>
+    /// An identified magic/rare drop's base metadata path + explicit mods (id + rolled values). Fixed once
+    /// dropped, so cached per entity; new reads share <see cref="_itemReadBudget"/> with identity reads.
+    /// ModArrayStruct (stride 0x40): +0x00 Values StdVector&lt;int&gt; (one per stat, in stat order),
+    /// +0x28 → Mods.dat row whose first qword → UTF-16 mod id.
+    /// </summary>
+    private ItemAffixes ReadItemAffixes(nint entity)
+    {
+        if (_itemAffix.TryGetValue(entity, out var cached)) return cached;
+        if (_itemReadBudget <= 0) return ItemAffixes.None;   // retry next tick (don't cache)
+        _itemReadBudget--;
+
+        var wi = ResolveComponent(entity, "WorldItem");
+        var item = wi == 0 ? 0 : Ptr(wi + Poe2.WorldItemComponent.ItemEntity);
+        var result = item == 0 ? ItemAffixes.None : ReadItemAffixesOf(item);
+        _itemAffix[entity] = result;
+        return result;
+    }
+
+    /// <summary>A magic/rare item's base metadata path, item level and explicit mods (empty when
+    /// unidentified: the client doesn't have them). Uncached; for an item ENTITY (inventory hover etc.).</summary>
+    public ItemAffixes ReadItemAffixesOf(nint item)
+    {
+        var modsComp = item == 0 ? 0 : ResolveComponent(item, "Mods");
+        if (modsComp == 0) return ItemAffixes.None;
+
+        var baseMeta = ReadMetadata(item);
+        _reader.TryReadStruct<int>(modsComp + Poe2.ModsComponent.ItemLevel, out var ilvl);
+        if (ilvl is < 1 or > 100) ilvl = 0;
+        var list = new List<ItemModRoll>();
+        if (_reader.TryReadStruct<StdVector>(modsComp + Poe2.ModsComponent.ExplicitMods, out var v))
+        {
+            var span = (long)v.Last - (long)v.First;
+            const int stride = Poe2.ModsComponent.ModArrayStride;
+            if (v.First != 0 && span > 0 && span % stride == 0 && span <= 16 * stride)
+            {
+                for (var i = 0; i < span / stride; i++)
+                {
+                    var rec = v.First + (nint)(i * stride);
+                    var row = Ptr(rec + Poe2.ModsComponent.ModRecordPtr);
+                    var idPtr = row == 0 ? 0 : Ptr(row + Poe2.ModsComponent.ModRecordIdPtr);
+                    if (idPtr == 0) continue;
+                    var id = _reader.ReadStringUtf16(idPtr, 80);
+                    if (!LooksLikeModId(id)) continue;
+                    list.Add(new ItemModRoll(id, ReadModValues(rec)));
+                }
+            }
+        }
+        return new ItemAffixes(string.IsNullOrEmpty(baseMeta) ? null : baseMeta,
+            list.Count == 0 ? null : list.ToArray(), ilvl);
+    }
+
+    /// <summary>Base metadata path + explicit mods (null when none/unidentified) + item level (0 = unread).</summary>
+    public readonly record struct ItemAffixes(string? BaseMeta, ItemModRoll[]? Mods, int ItemLevel)
+    {
+        public static readonly ItemAffixes None = new(null, null, 0);
+    }
+
+    /// <summary>Rolled values of one ModArrayStruct: Values StdVector&lt;int&gt; at +0x00 (max 8).</summary>
+    private int[] ReadModValues(nint modArray)
+    {
+        if (!_reader.TryReadStruct<StdVector>(modArray, out var vv) || vv.First == 0) return Array.Empty<int>();
+        var count = Math.Min(((long)vv.Last - (long)vv.First) / 4, 8);
+        if (count <= 0) return Array.Empty<int>();
+        var vals = new int[count];
+        for (var i = 0; i < count; i++)
+            if (!_reader.TryReadStruct(vv.First + (nint)(i * 4), out vals[i])) return vals[..i];
+        return vals;
     }
 
     /// <summary>Read an item ENTITY's identity directly (rarity/art/identified/base-type name) — the shared
@@ -1686,7 +1769,7 @@ public sealed partial class Poe2Live
                 for (long k = 0; k < nn; k++) queue.Enqueue(Ptr(f + (nint)(k * 8)));
             if (el == uiRoot) continue;
 
-            // Item slot? (+0x4F8 → item entity, validated by a RenderItem component.) Keep the SMALLEST
+            // Item slot? (+0x4E0 → item entity, validated by a RenderItem component.) Keep the SMALLEST
             // cursor-containing slot (the innermost — grids nest the slot inside panel elements).
             var it = TileItem(el);
             if (it != 0

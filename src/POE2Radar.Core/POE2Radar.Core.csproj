@@ -22,6 +22,7 @@
     <EmbeddedResource Include="Game\poe2_item_tiers.json" />
     <EmbeddedResource Include="Game\i18n\zh-TW\items_to_en.json" LogicalName="POE2Radar.Core.Game.i18n.zh-TW.items_to_en.json" />
     <EmbeddedResource Include="Game\poe2_stat_descriptions.json" />
+    <!-- Mod tier ranks per base (tools/itemvalue/generate_item_tiers.py). -->
     <EmbeddedResource Include="Game\expedition2_recipes.json" />
     <EmbeddedResource Include="Game\atlas_maps.json" />
     <EmbeddedResource Include="Game\atlas_content.json" />

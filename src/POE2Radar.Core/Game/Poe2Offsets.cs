@@ -569,6 +569,13 @@ public static class Poe2
         // The "I Have" quantity the user is selling = the Text of the panel's Nth direct child (the count
         // input). ✓ live 2026-06-29 (Research --exchange-qty --have 1689 → panel.Children[8].Text="1689").
         public const int HaveQtyChildIndex = 8;
+        // Pair names + the game's market ratio. ✓ live 2026-12-14 (Research --exchange-texts, zh-TW client):
+        // child 7 → child 0 = WANT item name ("高階崇高石"), child 10 → child 0 = HAVE item name ("崇高石").
+        // The market ratio is the direct child whose text holds the "<<market_ratio>>" tag, formatted
+        // "... {want}：... {have}" — found by that tag, not by index.
+        public const int WantNameChildIndex = 7;
+        public const int HaveNameChildIndex = 10;
+        public const string MarketRatioTag = "<<market_ratio>>";
     }
 
     /// <summary>The world-anchored "items on the ground" label layer (the <c>ItemsOnGroundLabelElement</c>
@@ -684,7 +691,9 @@ public static class Poe2
     /// Its visibility gates Atlas reads. Validate with <c>--atlas-gates</c> while opening and closing the screen.</summary>
     public static class AtlasPanel
     {
-        public const int UiRootChildIndex = 22; // ✓ 2026-12 patch: was 23 (Steam 1.0). Re-check with --atlas-gates.
+        // Starting guess only: the index moves (23 → 22 → 23 seen in Dec 2026), so Poe2Atlas finds the
+        // panel by ExpectedChildCount + the Endgame canvas path instead. Re-check with --atlas-gates.
+        public const int UiRootChildIndex = 23;
         public const int ExpectedChildCount = 21; // Steam 1.0, World panel open
         public const int MapViewChildIndex = 0;
         public const int EndgameCanvasChildIndex = 6; // World child path 0.6, hidden on campaign tabs

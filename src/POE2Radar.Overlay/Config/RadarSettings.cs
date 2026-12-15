@@ -217,7 +217,6 @@ public sealed class RadarSettings
     // ── Runeshape-monolith reward overlay: value-coloured map icon + N badge + nearby reward panel. ──
     public MonolithSettings Monoliths { get; set; } = new();
     public ItemHighlightSettings ItemHighlight { get; set; } = ItemHighlightSettings.CreateDefault();
-    public RareScoringSettings RareScoring { get; set; } = new();
 
     // ── Currency Exchange (Kalguur market) order-book depth overlay: top-right panel with the best
     //    offered/wanted ratios + depth. Mirrors the GroundItems/Monoliths settings pattern. ──
@@ -298,9 +297,6 @@ public sealed class RadarSettings
             loaded.Expedition ??= new ExpeditionSettings();
             loaded.ItemHighlight ??= ItemHighlightSettings.CreateDefault();
             loaded.ItemHighlight.Sanitize();
-            loaded.RareScoring ??= new RareScoringSettings();
-            loaded.RareScoring.MinScore = double.IsFinite(loaded.RareScoring.MinScore) ? Math.Clamp(loaded.RareScoring.MinScore, 1, 30) : 7;
-            loaded.RareScoring.UnidMinItemLevel = Math.Clamp(loaded.RareScoring.UnidMinItemLevel, 1, 100);
             // Existing configs are loaded verbatim (never re-seeded from defaults), so repair stale
             // patterns shipped by older builds in place, then persist the upgrade.
             if (loaded.Migrate())
@@ -638,13 +634,21 @@ public sealed class GroundItemSettings
         "Uniques", "Currency", "Forgemarks", "Runes", "SoulCores", "Essences", "Fragments",
         "UncutGems", "Delirium", "Tablets", "Idols", "Abyss", "Ritual",
     };
+    // Identified magic/rare drops: "worth picking up" label from mod tiers (see RareScoringSettings).
+    public RareScoringSettings Rares { get; set; } = new();
 }
 
-/// <summary>Optional local build-fit hints while inspecting rare gear.</summary>
+/// <summary>"Worth keeping / picking up" for identified magic/rare gear: how well its mods fit a popular build
+/// (Pricing/RareItemScorer), overridden by the user's own EE2 price checks (Pricing/PriceCheckHistory).</summary>
 public sealed class RareScoringSettings
 {
-    public bool Enabled { get; set; }
-    public double MinScore { get; set; } = 7;
+    public bool Enabled { get; set; } = true;
+    public double MinScore { get; set; } = 7.0;   // build-fit points needed (a T1 mod is worth 1–5 points)
+    public double MinKeepEx { get; set; } = 5.0;  // once price checks exist: worth keeping from this many Exalted
+    public bool LearnPrices { get; set; } = true; // learn from Exiled-Exchange-2 price checks
+    public int MaxShownMods { get; set; } = 3;    // mods listed on the label
+    // Unidentified rares (mods unknown until identified): flag the best base of its kind at a high item
+    // level, where the top mod tiers can roll. Jewellery/belts/quivers never count as a top base.
     public bool UnidTopBases { get; set; } = true;
     public int UnidMinItemLevel { get; set; } = 82;
 }
