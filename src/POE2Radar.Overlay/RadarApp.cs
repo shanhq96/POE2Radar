@@ -461,6 +461,28 @@ public sealed class RadarApp : IDisposable
             }
             _settings.AbyssRuleSeeded = true; _settings.Save();
         }
+        // One-time: show abyss locations — a small dot per unopened crack segment, a labelled marker per open
+        // pit (finished ones are dropped by "Hide completed encounters"). Lifts the old default that hid the
+        // cracks, and renames the stock "Abyss Crack" rule, which really marks the "Jump In" entrance.
+        if (!_settings.AbyssLocationsSeeded)
+        {
+            _hidden.Remove("AbyssCrack");
+            var rules = _displayRules.All.ToList();
+            foreach (var r in rules)
+                if (r.Name == "Abyss Crack" && r.Match.Contains("AbyssJumpInteractable"))
+                {
+                    r.Name = "Abyss Entrance";
+                    if (r.Label == "Abyss Crack") r.Label = "Abyss Entrance";
+                }
+            // After the state hides, before anything that could claim them (e.g. "Point of Interest").
+            var at = rules.FindLastIndex(r => r.Hide) + 1;
+            void Seed(DisplayRule rule) { if (!rules.Any(r => r.Name == rule.Name)) rules.Insert(at++, rule); }
+            Seed(new DisplayRule { Name = "Abyss Pit", Match = new() { "Abyss/AbyssFinalNodeBase" }, Encounter = "Active", Shape = "Diamond", Color = "#5CFF8A", Size = 6f, Label = "Abyss Pit" });
+            Seed(new DisplayRule { Name = "Abyss Crack", Match = new() { "Abyss/AbyssCrack" }, Encounter = "Active", Shape = "Circle", Color = "#5CFF8A", Opacity = 0.8f, Size = 2.2f });
+            _displayRules.Replace(rules);
+            _settings.AbyssLocationsSeeded = true; _settings.Save();
+            Console.WriteLine("Display rules: seeded abyss crack/pit locations.");
+        }
         // One-time: fold the built-in tracked-tile rules (WaygateDevice waygate, …) into existing configs.
         // Fresh configs already get these via DisplayRules.BuildDefault; this covers configs that predate them.
         // Additive + name-guarded so it never duplicates a rule and a user's deletion of one sticks.
@@ -542,7 +564,7 @@ public sealed class RadarApp : IDisposable
             {
                 ["Waypoint"] = "MapPin", ["Checkpoint"] = "Flag", ["Entrance"] = "Stairs", ["Stash"] = "Chest",
                 ["Portal"] = "Portal", ["Town Portal"] = "Portal", ["Quest Chest"] = "Chest", ["Quest Object"] = "Exclamation",
-                ["Quest Marker"] = "Exclamation", ["Reforging Bench"] = "Coin", ["Crafting Bench"] = "Coin", ["Abyss Crack"] = "Exclamation",
+                ["Quest Marker"] = "Exclamation", ["Reforging Bench"] = "Coin", ["Crafting Bench"] = "Coin", ["Abyss Crack"] = "Exclamation", ["Abyss Entrance"] = "Exclamation",
             };
             foreach (var r in rules)
                 if (string.Equals(r.Shape, "Diamond", StringComparison.OrdinalIgnoreCase) && poiIcons.TryGetValue(r.Name, out var ic))
@@ -2398,7 +2420,7 @@ public sealed class RadarApp : IDisposable
         // (b) Entity POIs — id "e:<entityId>", nearest-first. Selectable if POI/unique/Auto-path rule;
         // AutoPath true only when the matched rule's Auto-path flag is set.
         var pois = _entities
-            .Where(e => e.IsAlive && !e.IconComplete)
+            .Where(e => e.IsAlive && !e.IconComplete && !Poe2Live.IsAbyssCrack(e.Metadata)) // ~15 segments per crack: navigate to the pit
             .Select(e => (e, rule: _displayRules.Resolve(e)))
             .Where(x => !Poe2Live.IsSupplyChest(x.e.Metadata) || (!x.e.Opened && x.rule is { Hide: false }))
             .Select(x => (x.e, x.rule, community: _settings.ShowCommunityLandmarks && x.rule?.Hide != true && !x.e.Opened
@@ -2808,7 +2830,7 @@ public sealed class RadarApp : IDisposable
     private static string EntityLabel(string metadata)
     {
         if (string.IsNullOrEmpty(metadata)) return "(entity)";
-        if (AbyssMarkerMemory.Kind(metadata) is { } abyss) return abyss;
+        if (AbyssMarkerMemory.Kind(metadata) is { } abyss) return UiText.T(abyss);
         if (Poe2Live.IsSupplyChest(metadata)) return Poe2Live.SupplyChestName;
 
         // Prefer a curated friendly name from the entity-name table when one exists
