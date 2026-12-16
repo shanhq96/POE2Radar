@@ -917,14 +917,8 @@ public sealed partial class Poe2Live
         if (baseComp != 0)
         {
             var nameRow = Ptr(baseComp + Poe2.BaseComponent.NameRow);
-            if (nameRow != 0)
-            {
-                var address = nameRow + Poe2.BaseComponent.RowDisplayName;
-                var namePtr = Ptr(address);
-                var s = namePtr == 0 ? "" : _reader.ReadStringUtf16(namePtr, 64);
-                if (string.IsNullOrWhiteSpace(s)) s = ReadStdWString(address);
-                if (!string.IsNullOrWhiteSpace(s)) name = s.Trim();
-            }
+            // A std::wstring, not a bare pointer: names under 8 characters (most Chinese ones) sit inline.
+            if (nameRow != 0 && ReadStdWString(nameRow + Poe2.BaseComponent.RowDisplayName) is { } s && !string.IsNullOrWhiteSpace(s)) name = s.Trim();
         }
 
         return (rarity, art, identified, name);
@@ -968,8 +962,6 @@ public sealed partial class Poe2Live
         if (pos == 0) return 0;
         return _reader.TryReadStruct<byte>(pos + Poe2.Positioned.Reaction, out var b) ? b : (byte)0;
     }
-
-    private readonly Dictionary<nint, long> _lifeRetryAt = new();
 
     /// <summary>The entity's Life component, or 0 when it has none. A miss is re-checked once a second rather
     /// than cached for good: a monster read while still streaming in may not list its components yet.</summary>
