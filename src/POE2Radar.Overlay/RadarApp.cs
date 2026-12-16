@@ -865,7 +865,7 @@ public sealed class RadarApp : IDisposable
             var totalEx = pr.Exalted * count;
             // Show ONLY the value of the offer itself (full-stack value) — no "N×" count prefix, which
             // read confusingly next to the price (e.g. "2× greater chaos orbs" → just its value).
-            var thin = pr.LowConfidence(cfg.MinQuantity);
+            var thin = pr.LowConfidence(cfg.MinSupply);
             var text = _priceBook.Format(totalEx) + (thin ? " ?" : "");
             // Value tier (absolute Exalted): ≥5 ex green, <0.5 ex dim red, else amber.
             var color = thin ? 0xFF9A9488u : totalEx >= 5.0 ? 0xFF66E066u : totalEx < 0.5 ? 0xFFE06666u : 0xFFE6C84Du;
@@ -943,7 +943,7 @@ public sealed class RadarApp : IDisposable
             if (pr is not { } p) continue;                       // unknown reward → no label
             var total = p.Exalted * Math.Max(1, r.Stack);
             if (total < cfg.RitualMinEx) continue;               // below the user's altar floor
-            var thin = p.LowConfidence(cfg.MinQuantity);
+            var thin = p.LowConfidence(cfg.MinSupply);
             var text = _priceBook.Format(total) + (thin ? " ?" : "");
             // Value tier (absolute Exalted): ≥5 ex green, <0.5 ex dim red, else amber (same palette as runeforge).
             var color = thin ? 0xFF9A9488u : total >= 5.0 ? 0xFF66E066u : total < 0.5 ? 0xFFE06666u : 0xFFE6C84Du;
@@ -1005,10 +1005,8 @@ public sealed class RadarApp : IDisposable
             var group = CategoryGroup(p.Category);
             if (!enabled.Contains(group)) continue;          // category group toggled off
             if (p.Exalted < GroundFloor(group)) continue;    // below this bucket's value floor
-            // Low-listing confidence: a price backed by fewer than MinQuantity live listings is flagged
-            // with a "?" rather than hidden (0 volume = no data, not low confidence — see LowConfidence).
             var value = _priceBook.Format(p.Exalted);
-            var thin = p.LowConfidence(cfg.MinQuantity);
+            var thin = p.LowConfidence(cfg.MinSupply);
             if (thin) value += " ?";
             specs.Add(new LootTagSpec(el, text, value, p.Exalted >= cfg.HighlightMinEx && !thin, ValueTierColor(p.Exalted, thin)));
         }
@@ -1097,8 +1095,14 @@ public sealed class RadarApp : IDisposable
         var text = _priceBook.Format(p.Exalted * stack);
         var sub = stack > 1 ? $"{stack} × {_priceBook.Format(p.Exalted)}" : string.Join(" · ", details);
         // Same low-listing "?" confidence flag as the ground overlay (shared MinQuantity threshold).
-        var thin = p.LowConfidence(_settings.GroundItems.MinQuantity);
+        var thin = p.LowConfidence(_settings.GroundItems.MinSupply);
         if (thin) text += " ?";
+        if (thin)
+        {
+            var why = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                UiText.T(p.Category.StartsWith("Unique", StringComparison.Ordinal) ? "only {0} for sale" : "only {0} traded"), p.Supply);
+            if (p.Supply >= 0) sub = sub.Length > 0 ? sub + " · " + why : why;
+        }
         var highlight = p.Exalted * stack >= cfg.HighlightMinEx && !thin;
 
         // A rolled tablet's own price depends on its mods: say that this is only the price of its kind.
@@ -1131,10 +1135,15 @@ public sealed class RadarApp : IDisposable
                 // A real market price decides. A loose search is only a floor, and high asks from the few closest
                 // matches mean "look before you sell": neither can talk the item down. Nor can an old check.
                 var keeps = est.Floor || trust == Pricing.PriceCheckHistory.Level.Low;
-                if (est.Ex > 0) worth = est.Ex >= bar || (keeps && worth);
-                worth |= est.AskEx >= bar;
+                // A price nobody has paid for days, or a single seller's, is a wish: it counts for a third.
+                var ask = est.AskUnsold || est.AskCount < 2 ? est.AskEx / 3 : est.AskEx;
+                if (est.Ex > 0) worth = (est.Unsold ? est.Ex / 3 : est.Ex) >= bar || ((keeps || est.Ex >= bar) && worth);
+                worth |= ask >= bar;
                 if (est.Ex > 0) parts.Add(string.Format(inv, UiText.T(est.Floor ? "at least {0}" : "checked {0}"), P(est.Ex)));
                 if (est.AskEx > 0) parts.Add(string.Format(inv, UiText.T("closest {1} ask {0}"), P(est.AskEx), est.AskCount));
+                var (waits, asks) = est.Ex > 0 ? (est.ListedDays, est.Unsold) : (est.AskListedDays, est.AskUnsold);
+                if (asks) parts.Add(string.Format(inv, UiText.T("unsold for {0}d"), (int)waits));
+                else if (est.Ex > 0 && est.Listings < 10) parts.Add(string.Format(inv, UiText.T("only {0} for sale"), est.Listings));
                 if (est.AgeDays >= 1) parts.Add(string.Format(inv, UiText.T("{0}d ago"), (int)est.AgeDays));
             }
             else
@@ -2202,10 +2211,8 @@ public sealed class RadarApp : IDisposable
             // Reveal the NAME only for an UNIDENTIFIED unique (the game's tag hides it). Everything else —
             // identified uniques, currency, runes, essences, … — draws a value-only chip over the drop.
             var showName = isUnique && !e.ItemIdentified;
-            // Low-listing confidence: flag a price backed by a positive-but-sub-threshold listing count
-            // with a "?" rather than hiding it (see LowConfidence — 0 volume = no data, still trusted).
             var value = _priceBook.Format(pr.Exalted);
-            var thin = pr.LowConfidence(cfg.MinQuantity);
+            var thin = pr.LowConfidence(cfg.MinSupply);
             if (thin) value += " ?";
             labels.Add(new ItemLabelSpec(render, GameLocale.ItemName(pr.Name), value, pr.Exalted >= cfg.HighlightMinEx && !thin, ShowName: showName,
                 Color: ValueTierColor(pr.Exalted, thin)));
@@ -2249,6 +2256,10 @@ public sealed class RadarApp : IDisposable
         "Currency" => _settings.GroundItems.CurrencyMinEx,
         _          => _settings.GroundItems.OtherMinEx,
     };
+
+    /// <summary>Too few for sale or recently traded for the price to mean much (the shared
+    /// <see cref="GroundItemSettings.MinSupply"/> threshold): shown with a "?" and never highlighted.</summary>
+    private bool Thin(Pricing.PriceResult p) => p.LowConfidence(_settings.GroundItems.MinSupply);
 
     /// <summary>Parse a "#RRGGBB" hex colour to packed 0xFFRRGGBB once (opacity = 1, matching the old
     /// per-frame ParseColor(hex, 1f) for HP bars). Falls back to opaque white on a malformed string.</summary>
