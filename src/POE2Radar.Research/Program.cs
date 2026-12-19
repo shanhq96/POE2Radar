@@ -214,7 +214,7 @@ if (HasFlag(args, "--ground-tags"))
     var drops = liveG.Entities(areaG, playerG).Where(e => e.ItemName is { Length: > 0 } || e.ItemArt is { Length: > 0 }).ToList();
     var byAddr = drops.ToDictionary(e => e.Address);
     Console.WriteLine($"{drops.Count} dropped items");
-    foreach (var (el0, _, _) in liveG.ScanLootLabels(igsG))
+    foreach (var (el0, _) in liveG.ScanLootLabels(igsG))
     {
         var rect = liveG.TryUiElementRect(el0, 2560, 1440, out var rx, out var ry, out var rw, out var rh) ? $"({rx:0},{ry:0} {rw:0}x{rh:0})" : "(no rect)";
         Console.WriteLine($"0x{el0:X} {rect} \"{ReadStdWString(reader, el0 + Poe2.UiElement.Text).Replace("\n", " / ")}\"");

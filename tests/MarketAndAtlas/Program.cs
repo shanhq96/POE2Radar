@@ -231,7 +231,6 @@ Check(PriceTierColors.Color(3, 5, 100) == 0xFF8C8C8Cu && PriceTierColors.Color(5
     PriceTierColors.Color(2000, 5, 100) == 0xFFFF4DFFu, "All five currency-indexed tiers");
 Check(PriceTierColors.Color(2000, 5, 100, true) == 0xFF8C8C8Cu && PriceTierColors.Color(100, 1, 1) == 0,
     "Thin prices stay muted and unavailable rates preserve the normal palette");
-RareItemScorer.PrepareAsync().GetAwaiter().GetResult();
 const string dexBootBase = "Metadata/Items/Armours/Boots/FourBootsDex6Endgame";
 Check(ItemTierTable.Shared.IsLoaded && ItemTierTable.Shared.Tier(dexBootBase, "MovementVelocity6")?.Tier == 1,
     "Embedded item tiers correctly rank the top movement-speed roll for a known base");

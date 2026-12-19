@@ -2275,7 +2275,7 @@ public sealed class RadarApp : IDisposable
             {
                 labels.Add(new ItemLabelSpec(whiteRender, BaseValueText(baseChaos, e.ItemLevel),
                     e.ItemName is { Length: > 0 } wn ? GameLocale.ItemName(wn) : "",
-                    Highlight: baseChaos >= 15, ShowName: true, e.ItemName ?? ""));
+                    Highlight: baseChaos >= 15, ShowName: true, TagText: e.ItemName ?? ""));
                 continue;
             }
             if (enabled is null || !_priceBook.IsLoaded) continue;
